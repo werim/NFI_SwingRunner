@@ -32,9 +32,33 @@ jobs:
               -n auto \
               --junitxml=artifacts/swingrunner-unit-report.xml
 
+      - name: Run TrendSleeve unit tests
+        run: |
+          mkdir -p artifacts && chmod 777 artifacts
+          docker run -v "$PWD:/testing" \
+            --rm \
+            -w /testing \
+            --entrypoint "" \
+            -e "COLUMNS=240" \
+            ghcr.io/iterativv/ci-strategy-backtesting:latest \
+            python -m pytest tests/trendsleeve \
+              -ra \
+              --log-cli-level=info \
+              --artifacts-path=artifacts/ \
+              -p no:cacheprovider \
+              -n auto \
+              --junitxml=artifacts/trendsleeve-unit-report.xml
+
       - name: Upload test report
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: swingrunner-unit-tests-report
           path: artifacts/swingrunner-unit-report.xml
+
+      - name: Upload TrendSleeve test report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: trendsleeve-unit-tests-report
+          path: artifacts/trendsleeve-unit-report.xml
