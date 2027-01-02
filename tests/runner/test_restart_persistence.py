@@ -49,5 +49,7 @@ def test_runner_custom_data_survives_sqlite_restart_and_cost_stop_continues(tmp_
     assert restarted.custom_exit(reloaded.pair, reloaded, NOW + timedelta(hours=1), 104.0, 0.04) is None
     # Cost stop still uses the recomputed whole-trade break-even, not entry.
     assert live_cost > reloaded.open_rate
-    assert restarted.custom_exit(reloaded.pair, reloaded, NOW + timedelta(hours=2), live_cost, -0.01) == "runner_cost_stop"
+    assert (
+      restarted.custom_exit(reloaded.pair, reloaded, NOW + timedelta(hours=2), live_cost, -0.01) == "runner_cost_stop"
+    )
   reset_sessions()
