@@ -49,6 +49,23 @@ jobs:
               -n auto \
               --junitxml=artifacts/trendsleeve-unit-report.xml
 
+      - name: Run runner-opt unit tests
+        run: |
+          mkdir -p artifacts && chmod 777 artifacts
+          docker run -v "$PWD:/testing" \
+            --rm \
+            -w /testing \
+            --entrypoint "" \
+            -e "COLUMNS=240" \
+            ghcr.io/iterativv/ci-strategy-backtesting:latest \
+            python -m pytest tests/runner_opt \
+              -ra \
+              --log-cli-level=info \
+              --artifacts-path=artifacts/ \
+              -p no:cacheprovider \
+              -n auto \
+              --junitxml=artifacts/runner-opt-unit-report.xml
+
       - name: Upload test report
         if: always()
         uses: actions/upload-artifact@v7
@@ -62,3 +79,10 @@ jobs:
         with:
           name: trendsleeve-unit-tests-report
           path: artifacts/trendsleeve-unit-report.xml
+
+      - name: Upload runner-opt test report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: runner-opt-unit-tests-report
+          path: artifacts/runner-opt-unit-report.xml
