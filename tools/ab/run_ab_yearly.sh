@@ -6,6 +6,8 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+# shellcheck source=ab_runtime.sh
+. "$SCRIPT_DIR/ab_runtime.sh"
 
 DATA_DIR="${DATA_DIR:-/Users/sencerim/swingrunner-ab/user_data/data/binance}"
 DATADIR_PARENT="${DATADIR_PARENT:-$(dirname "$DATA_DIR")}"
@@ -24,6 +26,7 @@ SLEEVE_WEIGHT="${SLEEVE_WEIGHT:-0.5}"
 ABS_DD_CAP="${ABS_DD_CAP:-0.50}"
 FORCE="${FORCE:-0}"
 SKIP_LOOKAHEAD="${SKIP_LOOKAHEAD:-0}"
+SKIP_SLEEVE="${SKIP_SLEEVE:-0}"
 DRY_RUN="${DRY_RUN:-0}"
 YEARS="${YEARS:-2022 2023 2024 2025 2026}"
 
@@ -80,7 +83,8 @@ run_x8() {
     return 0
   fi
   set +e
-  docker run --rm \
+  ab_docker_run "$out_dir/backtest.log" "nfi-ab-${year}-x8-$$" -- \
+    --rm \
     --memory="$DOCKER_MEMORY" \
     --memory-swap="$DOCKER_MEMORY" \
     -v "$DATADIR_PARENT:/freqtrade/user_data/data:ro" \
@@ -88,7 +92,7 @@ run_x8() {
     -v "$X8_DIR:/x8:ro" \
     -v "$PAIRLIST:/pairlist.json:ro" \
     -v "$X8_CONFIG:/x8-config.json:ro" \
-    -w /work \
+    -w /freqtrade \
     "$DOCKER_IMAGE" \
     backtesting \
     --config /x8-config.json \
@@ -102,8 +106,7 @@ run_x8() {
     --export-filename /work/backtest.json \
     --backtest-directory /work \
     --cache none \
-    --dry-run-wallet "$WALLET" \
-    > "$out_dir/backtest.log" 2>&1
+    --dry-run-wallet "$WALLET"
   rc=$?
   set -e
   write_rc "$out_dir/rc" "$rc"
@@ -121,6 +124,10 @@ run_sleeve() {
   year="$1"
   out_dir="$RESULTS_DIR/$year/sleeve"
   timerange="$(timerange_for_year "$year")"
+  if [ "$SKIP_SLEEVE" = "1" ]; then
+    echo "[skip] $year sleeve (SKIP_SLEEVE=1)"
+    return 0
+  fi
   mkdir -p "$out_dir"
   if already_done "$out_dir/.ok" "$out_dir/rc"; then
     echo "[skip] $year sleeve already completed"
@@ -133,7 +140,8 @@ run_sleeve() {
     return 0
   fi
   set +e
-  docker run --rm \
+  ab_docker_run "$out_dir/backtest.log" "nfi-ab-${year}-sleeve-$$" -- \
+    --rm \
     --memory="$DOCKER_MEMORY" \
     --memory-swap="$DOCKER_MEMORY" \
     -v "$REPO_ROOT:/repo:ro" \
@@ -141,7 +149,7 @@ run_sleeve() {
     -v "$out_dir:/work" \
     -v "$PAIRLIST:/pairlist.json:ro" \
     -v "$SLEEVE_CONFIG:/sleeve-config.json:ro" \
-    -w /work \
+    -w /freqtrade \
     "$DOCKER_IMAGE" \
     backtesting \
     --config /sleeve-config.json \
@@ -155,8 +163,7 @@ run_sleeve() {
     --export-filename /work/backtest.json \
     --backtest-directory /work \
     --cache none \
-    --dry-run-wallet "$WALLET" \
-    > "$out_dir/backtest.log" 2>&1
+    --dry-run-wallet "$WALLET"
   rc=$?
   set -e
   write_rc "$out_dir/rc" "$rc"
@@ -174,6 +181,10 @@ run_lookahead() {
   year="$1"
   out_dir="$RESULTS_DIR/$year/lookahead"
   timerange="$(timerange_for_year "$year")"
+  if [ "$SKIP_SLEEVE" = "1" ]; then
+    echo "[skip] lookahead $year (SKIP_SLEEVE=1)"
+    return 0
+  fi
   mkdir -p "$out_dir"
   if [ "$SKIP_LOOKAHEAD" = "1" ]; then
     echo "[skip] lookahead $year (SKIP_LOOKAHEAD=1)"
@@ -192,7 +203,8 @@ run_lookahead() {
     return 0
   fi
   set +e
-  docker run --rm \
+  ab_docker_run "$out_dir/lookahead.log" "nfi-ab-${year}-lookahead-$$" -- \
+    --rm \
     --memory="$DOCKER_MEMORY" \
     --memory-swap="$DOCKER_MEMORY" \
     -v "$REPO_ROOT:/repo:ro" \
@@ -200,7 +212,7 @@ run_lookahead() {
     -v "$out_dir:/work" \
     -v "$PAIRLIST:/pairlist.json:ro" \
     -v "$SLEEVE_CONFIG:/sleeve-config.json:ro" \
-    -w /work \
+    -w /freqtrade \
     "$DOCKER_IMAGE" \
     lookahead-analysis \
     --config /sleeve-config.json \
@@ -210,8 +222,7 @@ run_lookahead() {
     --datadir /freqtrade/user_data/data/binance \
     --timerange "$timerange" \
     --timeframe 5m \
-    --lookahead-analysis-exportfilename /work/lookahead.csv \
-    > "$out_dir/lookahead.log" 2>&1
+    --lookahead-analysis-exportfilename /work/lookahead.csv
   rc=$?
   set -e
   write_rc "$out_dir/rc" "$rc"
@@ -237,19 +248,27 @@ run_btc() {
     printf '{"net_profit_pct": 0, "max_dd_pct": 0, "profit_abs": 0, "start": %s}\n' "$WALLET" > "$out_file"
     return 0
   fi
-  docker run --rm \
+  set +e
+  ab_docker_run "$year_dir/btc_buyhold.log" "nfi-ab-${year}-btc-$$" -- \
+    --rm \
     --memory="$DOCKER_MEMORY" \
     --entrypoint python \
     -v "$REPO_ROOT:/repo:ro" \
     -v "$DATA_DIR:/data:ro" \
     -v "$year_dir:/work" \
-    -w /work \
+    -w /freqtrade \
     "$DOCKER_IMAGE" \
     /repo/tools/ab/btc_buyhold.py \
     --datadir /data \
     --timerange "$timerange" \
     --wallet "$WALLET" \
     --out /work/btc_buyhold.json
+  rc=$?
+  set -e
+  if [ "$rc" -ne 0 ]; then
+    echo "[fail] $year BTC buy-and-hold rc=$rc (see $year_dir/btc_buyhold.log)" >&2
+    return "$rc"
+  fi
 }
 
 if [ "$DRY_RUN" != "1" ]; then
@@ -283,6 +302,11 @@ done
 
 if [ "$DRY_RUN" = "1" ]; then
   echo "[skip] report during DRY_RUN (no backtest exports)"
+  exit 0
+fi
+
+if [ "$SKIP_SLEEVE" = "1" ]; then
+  echo "[skip] report (SKIP_SLEEVE=1; X8 exports only)"
   exit 0
 fi
 
